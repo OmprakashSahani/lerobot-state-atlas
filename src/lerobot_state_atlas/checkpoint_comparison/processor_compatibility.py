@@ -66,6 +66,36 @@ CAMERA_FEATURES = (
 )
 STATE_KEYS = ("observation.state.q01", "observation.state.q99")
 ACTION_KEYS = ("action.q01", "action.q99")
+# LeRobot saves every dataset statistic in normalizer state files. QUANTILES
+# normalization reads only q01 and q99 of state and action; the rest are
+# accepted as present-but-unused and are still listed in the state summary.
+UNUSED_STATISTICS = (
+    "count",
+    "max",
+    "mean",
+    "min",
+    "std",
+    "q01",
+    "q10",
+    "q50",
+    "q90",
+    "q99",
+)
+PREPROCESSOR_FEATURES = (
+    "observation.state",
+    "action",
+    "observation.images.left_wrist",
+    "observation.images.right_wrist",
+    "observation.images.top",
+)
+# LeRobot writes the same full statistics into the unnormalizer state too.
+POSTPROCESSOR_FEATURES = PREPROCESSOR_FEATURES
+
+
+def _statistic_keys(features: tuple[str, ...]) -> set[str]:
+    return {f"{feature}.{stat}" for feature in features for stat in UNUSED_STATISTICS}
+
+
 SUPPORTED_STAT_DTYPES = frozenset(
     {torch.float16, torch.bfloat16, torch.float32, torch.float64}
 )
@@ -587,6 +617,7 @@ def _state(
     path: Path,
     allowed_keys: set[str],
     required_keys: set[str],
+    ignored_keys: frozenset[str] = frozenset(),
 ) -> tuple[ProcessorStateSummary, dict[str, torch.Tensor]]:
     try:
         tensors = load_safetensors(snapshot)
@@ -596,7 +627,7 @@ def _state(
         ) from error
     keys = tuple(sorted(tensors))
     missing = required_keys - set(keys)
-    unexpected = set(keys) - allowed_keys
+    unexpected = set(keys) - allowed_keys - ignored_keys
     if missing:
         _verify_fail(
             logical_id,
@@ -616,6 +647,8 @@ def _state(
         tensor = tensors[key]
         if not isinstance(tensor, torch.Tensor):
             _verify_fail(f"{logical_id}.{key}", "must be a tensor.")
+        if key not in allowed_keys:
+            continue
         if tensor.dtype not in SUPPORTED_STAT_DTYPES:
             _verify_fail(
                 f"{logical_id}.{key}.dtype",
@@ -713,6 +746,7 @@ def verify_pi05_processor_assets(
         pre_state_path,
         set(STATE_KEYS + ACTION_KEYS),
         set(STATE_KEYS),
+        frozenset(_statistic_keys(PREPROCESSOR_FEATURES)),
     )
     post_summary, post_tensors = _state(
         post_state_bytes,
@@ -720,6 +754,7 @@ def verify_pi05_processor_assets(
         post_state_path,
         set(ACTION_KEYS),
         set(ACTION_KEYS),
+        frozenset(_statistic_keys(POSTPROCESSOR_FEATURES)),
     )
     if all(key in pre_tensors for key in ACTION_KEYS):
         for key in ACTION_KEYS:

@@ -4,6 +4,7 @@ import type {
   ComparisonManifest,
   ComparisonPlans,
   ProjectedArm,
+  RecordedGroundTruth,
 } from "./types";
 
 export class CheckpointComparisonDataError extends Error {
@@ -276,6 +277,30 @@ function decodeAvailableProjection(value: Record<string, unknown>, plans: Compar
   return { ...value, jointLimitPolicy, plans: normalizedProjected } as unknown as AvailableProjection;
 }
 
+/** Mirrors the Python validator's `_recorded` rule for schema 1.1. */
+function recordedGroundTruth(value: unknown, path: string): RecordedGroundTruth {
+  const item = record(value, path);
+  const allowed = new Set(["available", "reason", "relativeTimesSeconds", "actions"]);
+  const missing = ["available", "reason"].filter((field) => !(field in item));
+  if (missing.length > 0) throw new CheckpointComparisonDataError(`${path} is missing fields: ${missing.join(", ")}.`);
+  const unexpected = Object.keys(item).filter((field) => !allowed.has(field));
+  if (unexpected.length > 0) throw new CheckpointComparisonDataError(`${path} has unexpected fields: ${unexpected.join(", ")}.`);
+  if (typeof item.available !== "boolean") throw new CheckpointComparisonDataError(`${path}.available must be boolean.`);
+  if (!item.available) {
+    if (typeof item.reason !== "string" || !item.reason.trim()) throw new CheckpointComparisonDataError(`${path}.reason must be non-empty when recorded actions are unavailable.`);
+    if ("relativeTimesSeconds" in item || "actions" in item) throw new CheckpointComparisonDataError(`${path} must not include action data when unavailable.`);
+    return { available: false, reason: item.reason };
+  }
+  if (item.reason !== null) throw new CheckpointComparisonDataError(`${path}.reason must be null when recorded actions are available.`);
+  if (!("relativeTimesSeconds" in item) || !("actions" in item)) throw new CheckpointComparisonDataError(`${path} must include relativeTimesSeconds and actions when available.`);
+  return {
+    available: true,
+    reason: null,
+    relativeTimesSeconds: relativeTimes(item.relativeTimesSeconds, `${path}.relativeTimesSeconds`),
+    actions: samples(item.actions, 14, `${path}.actions`),
+  };
+}
+
 export function decodeComparisonPlans(value: unknown): ComparisonPlans {
   const payload = record(value, "plans");
   schema(payload.schema, "plans.schema");
@@ -289,6 +314,7 @@ export function decodeComparisonPlans(value: unknown): ComparisonPlans {
     );
     return { policyId: POLICY_IDS[index], relativeTimesSeconds: times, actions: samples(plan.actions, 14, `plans.plans[${index}].actions`) };
   }) as ComparisonPlans["plans"];
+  const recorded = recordedGroundTruth(payload.recordedGroundTruth, "plans.recordedGroundTruth");
   const projection = record(payload.trajectoryProjection, "trajectoryProjection");
   const normalizedProjection = projection.available === true
     ? decodeAvailableProjection(projection, plans)
@@ -297,12 +323,14 @@ export function decodeComparisonPlans(value: unknown): ComparisonPlans {
     if (typeof projection.reason !== "string" || !projection.reason.trim()) throw new CheckpointComparisonDataError("trajectoryProjection.reason must be non-empty.");
     if (Object.keys(projection).some((key) => !["available", "reason"].includes(key))) throw new CheckpointComparisonDataError("unavailable trajectoryProjection must not contain fabricated trajectory data.");
   } else if (projection.available !== true) throw new CheckpointComparisonDataError("trajectoryProjection.available must be boolean.");
-  return { ...payload, plans, trajectoryProjection: normalizedProjection } as unknown as ComparisonPlans;
+  return { ...payload, plans, recordedGroundTruth: recorded, trajectoryProjection: normalizedProjection } as unknown as ComparisonPlans;
 }
 
 export function decodeCheckpointComparison(manifestValue: unknown, plansValue: unknown): CheckpointComparisonData {
   const manifest = decodeComparisonManifest(manifestValue);
   const plans = decodeComparisonPlans(plansValue);
   if (manifest.observation.observationId !== plans.observationId) throw new CheckpointComparisonDataError("manifest and plans observation IDs must match.");
+  const manifestRecorded = recordedGroundTruth((manifestValue as Record<string, unknown>).recordedGroundTruth, "manifest.recordedGroundTruth");
+  if (JSON.stringify(manifestRecorded) !== JSON.stringify(plans.recordedGroundTruth)) throw new CheckpointComparisonDataError("plans.recordedGroundTruth does not match manifest.recordedGroundTruth.");
   return { manifest, plans };
 }

@@ -3,14 +3,16 @@
 import dynamic from "next/dynamic";
 import { useEffect, useMemo, useState } from "react";
 
+import type { PublishedComparison } from "@/lib/checkpoint-comparison/published";
 import { computeVisibleTrajectoryBounds } from "@/lib/checkpoint-comparison/sceneBounds";
 import type { CheckpointComparisonData } from "@/lib/checkpoint-comparison/types";
 
+import { ACTION_COMPONENTS, JointPlanChart } from "./JointPlanChart";
+import { RealRunSummary } from "./RealRunSummary";
+
 const ComparisonScene = dynamic(() => import("./ComparisonScene").then((value) => value.ComparisonScene), { ssr: false });
 
-const COMPONENTS = ["L J1", "L J2", "L J3", "L J4", "L J5", "L J6", "L grip", "R J1", "R J2", "R J3", "R J4", "R J5", "R J6", "R grip"];
-
-export function ComparisonViewer({ data }: { data: CheckpointComparisonData }) {
+export function ComparisonViewer({ data, published }: { data: CheckpointComparisonData; published?: PublishedComparison }) {
   const [step, setStep] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
@@ -21,6 +23,7 @@ export function ComparisonViewer({ data }: { data: CheckpointComparisonData }) {
   const [showGrippers, setShowGrippers] = useState(false);
   const [fitRequest, setFitRequest] = useState(0);
   const projection = data.plans.trajectoryProjection;
+  const recorded = data.plans.recordedGroundTruth;
   useEffect(() => {
     if (!playing) return;
     const timer = window.setInterval(() => setStep((value) => (value + 1) % 50), 20 / speed);
@@ -34,9 +37,10 @@ export function ComparisonViewer({ data }: { data: CheckpointComparisonData }) {
   return (
     <div className="comparison-shell">
       <header className="comparison-header">
-        <div><p className="eyebrow">Generated policy plans · derived FK visualization</p><h1>Base π0.5 vs Fine-tuned π0.5</h1><p>{data.manifest.observation.observationId} · {data.manifest.dataset.repositoryId}</p></div>
-        <div className="comparison-legend" aria-label="Policy legend"><span><i className="legend-base" />Base π0.5 — solid</span><span><i className="legend-fine" />Fine-tuned π0.5 — alternate</span></div>
+        <div><p className="eyebrow">Generated policy plans · derived FK visualization</p><h1>Base π0.5 vs Fine-tuned π0.5</h1><p>{data.manifest.observation.observationId} · {data.manifest.dataset.repositoryId}</p>{published && <p className="comparison-header-caveat">One observation, probably from the fine-tuned model&apos;s training data: a pipeline check, not an accuracy claim. See Limits.</p>}</div>
+        <div className="comparison-legend" aria-label="Policy legend"><span><i className="legend-base" />Base π0.5 — solid</span><span><i className="legend-fine" />Fine-tuned π0.5 — alternate</span>{recorded.available && <span><i className="legend-recorded" />Recorded operator actions — chart and table only</span>}</div>
       </header>
+      {published && <RealRunSummary published={published} />}
       <section className="comparison-controls" aria-label="Comparison playback controls">
         <div className="comparison-control-group comparison-control-group--playback" role="group" aria-label="Playback and view">
           <button type="button" onClick={() => setPlaying((value) => !value)} aria-label={playing ? "Pause comparison" : "Play comparison"}>{playing ? "Pause" : "Play"}</button>
@@ -64,10 +68,11 @@ export function ComparisonViewer({ data }: { data: CheckpointComparisonData }) {
           ) : null}
         </section>
         <aside className="comparison-panel">
-          <section><h2>Absolute position targets</h2><p>Authoritative postprocessed model actions. These are generated plans, not recorded ground-truth actions.</p><div className="action-table" role="table" aria-label="Current 14-component action comparison">{COMPONENTS.map((name, index) => <div role="row" key={name}><span role="cell">{name}</span><code role="cell">{data.plans.plans[0].actions[step][index].toFixed(4)}</code><code role="cell">{data.plans.plans[1].actions[step][index].toFixed(4)}</code></div>)}</div></section>
+          <section><h2>Absolute position targets</h2><p>Authoritative postprocessed model actions. The Base and Fine-tuned columns are generated plans, not recorded ground-truth actions.{recorded.available && " The Recorded column is what the operator actually did at the same step."} Joints in radians; grippers are raw targets.</p><div className={recorded.available ? "action-table action-table--recorded" : "action-table"} role="table" aria-label="Current 14-component action comparison"><div role="row"><span role="columnheader">Component</span><span role="columnheader">Base</span><span role="columnheader">Fine-tuned</span>{recorded.available && <span role="columnheader">Recorded</span>}</div>{ACTION_COMPONENTS.map((name, index) => <div role="row" key={name}><span role="cell">{name}</span><code role="cell">{data.plans.plans[0].actions[step][index].toFixed(4)}</code><code role="cell">{data.plans.plans[1].actions[step][index].toFixed(4)}</code>{recorded.available && <code role="cell">{recorded.actions[step][index].toFixed(4)}</code>}</div>)}</div></section>
           {projection.available && <><section><h2>Projection provenance</h2><dl><div><dt>Robot / tool</dt><dd>{projection.robot.robotModelName} / {projection.robot.targetLink}</dd></div><div><dt>Frame</dt><dd>{projection.robot.outputCoordinateFrame}</dd></div><div><dt>FK</dt><dd>{projection.robot.fkImplementationId} {projection.robot.fkImplementationVersion}</dd></div><div><dt>Rotations</dt><dd>unit quaternion XYZW</dd></div><div><dt>Joint limits</dt><dd>{projection.jointLimitPolicy}</dd></div></dl></section><section className="comparison-warning"><h2>Geometry limitations</h2><p>Arm transforms calibrated: <strong>{String(projection.robot.calibratedArmTransforms)}</strong>. Generated gripper targets are raw device-specific unproven values—not physical jaw widths or calibrated openings. Derived paths are not a hardware-safety or executability claim.</p></section>{violations.length > 0 && <section className="comparison-warning" role="alert"><h2>{violations.length} generated joint-limit warning{violations.length === 1 ? "" : "s"}</h2><p>Targets were preserved without clipping under allow-with-recorded-violations.</p></section>}</>}
         </aside>
       </div>
+      <JointPlanChart plans={data.plans.plans} recorded={recorded} step={step} visibility={visibility} onStepChange={(value) => { setPlaying(false); setStep(value); }} />
     </div>
   );
 }

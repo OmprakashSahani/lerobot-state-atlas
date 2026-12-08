@@ -163,3 +163,59 @@ def test_cleanup_failure_preserves_recoverable_path(
     with pytest.raises(CheckpointStagingError, match="recoverable path"):
         staged.cleanup()
     assert staged.staged_directory.exists()
+
+
+class TinyWithHeads(torch.nn.Module):
+    """Mimics PI05's layout: real weights plus text output heads."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.model = torch.nn.Module()
+        self.model.weight = torch.nn.Parameter(torch.zeros(2, 2))
+        self.model.bias = torch.nn.Parameter(torch.zeros(2))
+        self.model.paligemma_with_expert = torch.nn.Module()
+        for name in ("paligemma", "gemma_expert"):
+            head_owner = torch.nn.Module()
+            head_owner.lm_head = torch.nn.Linear(2, 3, bias=False)
+            setattr(self.model.paligemma_with_expert, name, head_owner)
+
+
+def test_absent_unused_output_heads_are_recorded_not_fatal(tmp_path: Path) -> None:
+    source, data = checkpoint(tmp_path)
+    module = TinyWithHeads()
+    head = module.model.paligemma_with_expert.paligemma.lm_head.weight.detach().clone()
+    with stage_runner_checkpoint(
+        source,
+        expected_byte_count=len(data),
+        expected_sha256=hashlib.sha256(data).hexdigest(),
+        staging_parent=tmp_path,
+        checkpoint_kind="fine-tuned",
+    ) as staged:
+        report = load_staged_checkpoint_into_fresh_module(module, staged, "fine-tuned")
+
+    assert report.verified
+    assert report.missing_keys == ()
+    assert report.absent_unused_output_heads == (
+        "model.paligemma_with_expert.gemma_expert.lm_head.weight",
+        "model.paligemma_with_expert.paligemma.lm_head.weight",
+    )
+    assert any("left-initialized" in item for item in report.transformations)
+    assert torch.equal(
+        module.model.paligemma_with_expert.paligemma.lm_head.weight, head
+    )
+    assert torch.equal(module.model.bias, torch.tensor([5.0, 6.0]))
+
+
+def test_other_missing_tensors_still_fail(tmp_path: Path) -> None:
+    source, data = checkpoint(tmp_path)
+    module = TinyWithHeads()
+    module.model.extra = torch.nn.Parameter(torch.zeros(1))
+    with stage_runner_checkpoint(
+        source,
+        expected_byte_count=len(data),
+        expected_sha256=hashlib.sha256(data).hexdigest(),
+        staging_parent=tmp_path,
+        checkpoint_kind="fine-tuned",
+    ) as staged:
+        with pytest.raises(CheckpointVerificationError, match="model.extra"):
+            load_staged_checkpoint_into_fresh_module(module, staged, "fine-tuned")

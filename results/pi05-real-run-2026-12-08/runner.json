@@ -1,0 +1,116 @@
+{
+ "schema": {
+  "name": "lerobot-state-atlas.checkpoint-comparison-runner",
+  "major": 1,
+  "minor": 0
+ },
+ "dataset": {
+  "repositoryId": "DreamMachines/actuator_unboxing_4h_diverse",
+  "revision": "e973df866c80f52884cc68355579043cab828e78"
+ },
+ "observationManifest": {
+  "path": "observation/observation.json",
+  "byteCount": 20725,
+  "sha256": "bf3677c29e4d169229aa7fc30186b635ee5cc7126e71270523ac52b34bdf7d8f"
+ },
+ "checkpoints": {
+  "base": {
+   "repositoryId": "lerobot/pi05_base",
+   "revision": "b211f3d44c36b6acfcf7ae94a64e8e96f75a64ba",
+   "path": "hub/lerobot__pi05_base/model.safetensors",
+   "byteCount": 14467165872,
+   "sha256": "0eb11ca9587678c1d2ef8cf32807c29f8ce53a2bfdfc1aa4a4c96f16fca59b0f"
+  },
+  "fineTuned": {
+   "repositoryId": "DreamMachines/actuator_unboxing_4h_diverse_fullft_bs256",
+   "revision": "6c50dbbccd576e4e384ed51a8244272aab5f3c62",
+   "path": "hub/DreamMachines__actuator_unboxing_4h_diverse_fullft_bs256/model.safetensors",
+   "byteCount": 7774108600,
+   "sha256": "3f735c74b69e76b1651cf709976139bb8c71d2a56a462302a7318cbfd196bd9e"
+  }
+ },
+ "configuration": {
+  "path": "hub/DreamMachines__actuator_unboxing_4h_diverse_fullft_bs256/config.json",
+  "byteCount": 3074,
+  "sha256": "d9bf9ca35bcb550b1d951242384fb95f6907ab6a6d35347126141c5b30bcd86a"
+ },
+ "processors": {
+  "preprocessorConfig": {
+   "path": "hub/DreamMachines__actuator_unboxing_4h_diverse_fullft_bs256/policy_preprocessor.json",
+   "byteCount": 2109,
+   "sha256": "42919e0c739665186ee2121f52adcbfff9eefb5fdc9601edd8a14cfaaa21d902"
+  },
+  "preprocessorState": {
+   "path": "hub/DreamMachines__actuator_unboxing_4h_diverse_fullft_bs256/policy_preprocessor_step_3_normalizer_processor.safetensors",
+   "byteCount": 5560,
+   "sha256": "ef68618a5afc05e78af475abc4156a319db80b33d928fc502c582c870b276b38"
+  },
+  "postprocessorConfig": {
+   "path": "hub/DreamMachines__actuator_unboxing_4h_diverse_fullft_bs256/policy_postprocessor.json",
+   "byteCount": 780,
+   "sha256": "03af86cc58ef3893701df4d2fe8cd9dbd333fddfb9c0b69c7642ea1a9d984b1d"
+  },
+  "postprocessorState": {
+   "path": "hub/DreamMachines__actuator_unboxing_4h_diverse_fullft_bs256/policy_postprocessor_step_0_unnormalizer_processor.safetensors",
+   "byteCount": 5552,
+   "sha256": "da48c8396e22d4d61740c24b002bdae4b6cfd0b8056282e61b4d7a5aa52220ee"
+  },
+  "tokenizerDirectory": {
+   "path": "tokenizer",
+   "identitySha256": "d4bd82fc6a203d85833e251c3b2168d55feaa04549707f590f54070f5a62c368"
+  }
+ },
+ "robot": {
+  "urdfPath": "TRLC-DK1-Follower.urdf",
+  "urdfByteCount": 9423,
+  "urdfSha256": "c23d4e8abe4fd43d8fb1a093fea38d9244439a28aff1330ea389675a15346219",
+  "upstreamRevisionIdentity": "12f5368aefd0381461f2c7ffbb5611b4e8c90de9",
+  "leftArmTransform": {
+   "translationXyz": [
+    0.0,
+    0.3425,
+    0.0
+   ],
+   "rotationRpy": [
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  "rightArmTransform": {
+   "translationXyz": [
+    0.0,
+    -0.3425,
+    0.0
+   ],
+   "rotationRpy": [
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  "calibratedArmTransforms": false
+ },
+ "runtime": {
+  "device": "cuda:0",
+  "modelDtype": "bfloat16",
+  "noiseDtype": "float32",
+  "noiseSeed": 0,
+  "numInferenceSteps": 10,
+  "minimumFreeVramBytes": 12884901888,
+  "minimumAvailableRamBytes": 21474836480,
+  "minimumFreeDiskBytes": 19327352832
+ },
+ "projection": {
+  "mode": "available",
+  "jointLimitPolicy": "allow-with-recorded-violations",
+  "unavailableReason": null,
+  "acknowledgeUncalibratedArmTransforms": true,
+  "acknowledgeRecordedLimitViolations": true
+ },
+ "output": {
+  "runDirectory": "run",
+  "bundleId": "real-pi05-v1",
+  "replaceExisting": false
+ }
+}

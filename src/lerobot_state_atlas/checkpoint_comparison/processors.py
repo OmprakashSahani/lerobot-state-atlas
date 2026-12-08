@@ -34,10 +34,29 @@ class VerifiedPI05ProcessorPair:
 def _default_pipeline_factory(config, state_dict, overrides):
     # Importing the policy processor module registers the PI05-specific step.
     import lerobot.policies.pi05.processor_pi05  # noqa: F401
+    from lerobot.processor import (
+        batch_to_transition,
+        policy_action_to_transition,
+        transition_to_batch,
+        transition_to_policy_action,
+    )
     from lerobot.processor.pipeline import PolicyProcessorPipeline
 
+    # Mirror lerobot.policies.factory: the preprocessor maps observation
+    # batches, the postprocessor maps action tensors.
+    if config.get("name") == "policy_postprocessor":
+        to_transition, to_output = (
+            policy_action_to_transition,
+            transition_to_policy_action,
+        )
+    else:
+        to_transition, to_output = batch_to_transition, transition_to_batch
     return PolicyProcessorPipeline.from_config(
-        config, state_dict=state_dict, overrides=overrides
+        config,
+        state_dict=state_dict,
+        overrides=overrides,
+        to_transition=to_transition,
+        to_output=to_output,
     )
 
 

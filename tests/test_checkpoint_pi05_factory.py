@@ -85,7 +85,7 @@ def test_factory_stages_loads_releases_moves_yields_and_cleans(
         ("stage", "base"),
         ("construct", "cpu"),
         ("load", "base", "staged", compatibility.drop_unused_lm_head),
-        ("to", {"device": "cuda:0", "dtype": torch.bfloat16}),
+        ("to", {"device": "cuda:0"}),
         "eval",
     ]
     assert events[-3:] == ["release", "stage-exit", "cleanup"]
@@ -211,3 +211,62 @@ def test_cleanup_failure_preserves_primary_diagnostic(tmp_path) -> None:
     with pytest.raises(PI05PolicyFactoryError, match=r"cleanup failed.*load failed"):
         with factory():
             pass
+
+
+def test_factory_rejects_config_dtype_that_differs_from_runtime(tmp_path) -> None:
+    path, _ = _manifest(tmp_path)
+    manifest = load_checkpoint_comparison_runner_manifest(path)
+    compatibility = adapt_pi05_finetuned_config(config(), "0.6.0", {"dtype": "float32"})
+    factory = create_pi05_policy_factory(
+        policy_id="base-pi05",
+        effective_config=compatibility,
+        checkpoint_input=manifest.base_checkpoint,
+        checkpoint_path=tmp_path / "base.safetensors",
+        runtime=manifest.runtime,
+        staging_parent=tmp_path,
+        policy_constructor=lambda _config: pytest.fail("must not construct"),
+        cleanup_hooks=(),
+    )
+    with pytest.raises(PI05PolicyFactoryError, match="must match runtime.modelDtype"):
+        with factory():
+            pass
+
+
+def test_factory_constructs_with_runtime_dtype_and_moves_device_only(tmp_path) -> None:
+    path, _ = _manifest(tmp_path)
+    manifest = load_checkpoint_comparison_runner_manifest(path)
+    compatibility = adapt_pi05_finetuned_config(config(), "0.6.0")
+    seen = {}
+
+    class Recorder(torch.nn.Module):
+        def to(self, *args, **kwargs):
+            seen["to"] = (args, kwargs)
+            return self
+
+        def predict_action_chunk(self, batch, **kwargs):
+            return torch.zeros(1, 50, 14)
+
+    @contextmanager
+    def stager(*args, **kwargs):
+        yield "staged"
+
+    def constructor(values):
+        seen["dtype"] = values["dtype"]
+        return Recorder()
+
+    factory = create_pi05_policy_factory(
+        policy_id="fine-tuned-pi05",
+        effective_config=compatibility,
+        checkpoint_input=manifest.fine_tuned_checkpoint,
+        checkpoint_path=tmp_path / "ft.safetensors",
+        runtime=manifest.runtime,
+        staging_parent=tmp_path,
+        policy_constructor=constructor,
+        checkpoint_stager=stager,
+        checkpoint_loader=lambda *args, **kwargs: None,
+        cleanup_hooks=(),
+    )
+    with factory():
+        pass
+    assert seen["dtype"] == "bfloat16"
+    assert seen["to"] == ((), {"device": "cuda:0"})
