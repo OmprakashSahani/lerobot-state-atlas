@@ -61,7 +61,7 @@ The summary includes information such as:
 
 ## Audit episode start and end poses
 
-[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/OmprakashSahani/lerobot-state-atlas/blob/feat/rest-pose-audit/notebooks/rest_pose_audit.ipynb)
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/OmprakashSahani/lerobot-state-atlas/blob/main/notebooks/rest_pose_audit.ipynb)
 
 A policy deployed from the robot's rest pose relies on demonstrations that
 begin there. When operators don't return the arms fully to rest between
