@@ -7,7 +7,6 @@ missing, unexpected and shape-mismatched tensors. Runs on a CPU job.
 
 import json
 
-import torch
 from huggingface_hub import get_safetensors_metadata, hf_hub_download
 
 from lerobot_state_atlas.checkpoint_comparison.checkpoints import (
