@@ -959,6 +959,219 @@ def audit_rest_pose_command(
         console.print(f"Saved HTML report to [bold]{output_html}[/bold]")
 
 
+@app.command("search-segments")
+def search_segments_command(
+    repo_id: str = typer.Argument(
+        ...,
+        help="Hugging Face repository ID of the LeRobot dataset.",
+    ),
+    episode: int = typer.Option(
+        ...,
+        "--episode",
+        help="Episode that contains the query segment.",
+    ),
+    start_s: float = typer.Option(
+        ...,
+        "--start-s",
+        help="Query start, in seconds from the start of the episode.",
+    ),
+    duration_s: float = typer.Option(
+        3.0,
+        "--duration-s",
+        help="Query length in seconds; every candidate window has this length.",
+    ),
+    stride_s: float = typer.Option(
+        0.2,
+        "--stride-s",
+        help="Spacing between candidate windows. Smaller is finer and slower.",
+    ),
+    top_k: int = typer.Option(
+        20,
+        "--top-k",
+        help="Number of matches to return.",
+    ),
+    mode: str = typer.Option(
+        "absolute",
+        "--mode",
+        help=(
+            "absolute compares positions; shape subtracts each window's mean so "
+            "the same motion made in a different place still matches."
+        ),
+    ),
+    component: list[str] = typer.Option(
+        [],
+        "--component",
+        help=(
+            "Compare only state components whose name contains this text, "
+            "e.g. --component right_ or --component gripper. Repeatable."
+        ),
+    ),
+    one_per_episode: bool = typer.Option(
+        False,
+        "--one-per-episode",
+        help="Return at most one match per episode.",
+    ),
+    dataset_revision: str | None = typer.Option(
+        None,
+        "--dataset-revision",
+        help="Dataset branch, tag, or commit. Defaults to the LeRobot codebase tag.",
+    ),
+    output_json: Path | None = typer.Option(
+        None,
+        "--output-json",
+        help="Optional JSON file with the query, settings and matches.",
+    ),
+    output_csv: Path | None = typer.Option(
+        None,
+        "--output-csv",
+        help="Optional CSV of matches (episode_index,start_s,end_s,distance).",
+    ),
+) -> None:
+    """Find stretches of motion that resemble a chosen segment of an episode."""
+    import torch
+
+    from lerobot_state_atlas.segment_search import (
+        EpisodeStates,
+        SearchSettings,
+        build_segment_index,
+        query_features,
+        search_segments,
+        select_components,
+    )
+    from lerobot_state_atlas.state import iter_coverage_state_batches
+
+    try:
+        if top_k < 1:
+            raise ValueError("--top-k must be at least one.")
+        console.print(f"Loading metadata for [bold]{repo_id}[/bold]...")
+        summary = load_dataset_summary(repo_id, requested_revision=dataset_revision)
+        if not 0 <= episode < summary.total_episodes:
+            raise ValueError(
+                f"Episode must be between 0 and {summary.total_episodes - 1}."
+            )
+        component_names = _state_component_names(summary)
+        settings = SearchSettings.from_seconds(
+            summary.fps,
+            duration_s=duration_s,
+            stride_s=stride_s,
+            mode=mode,
+            component_indices=select_components(component_names, component),
+        )
+        start_frame = round(start_s * summary.fps)
+
+        console.print(f"Loading states for {summary.total_episodes:,} episodes...")
+        episode_rows: list[torch.Tensor] = []
+        state_rows: list[torch.Tensor] = []
+        for batch in iter_coverage_state_batches(
+            repo_id,
+            tuple(range(summary.total_episodes)),
+            episode_batch_size=summary.total_episodes,
+            revision=summary.resolved_revision,
+        ):
+            episode_rows.append(batch.episode_indices)
+            state_rows.append(batch.states)
+        data = EpisodeStates(
+            episode_indices=torch.cat(episode_rows),
+            states=torch.cat(state_rows),
+            fps=summary.fps,
+        )
+
+        index = build_segment_index(data, settings)
+        query = query_features(data, index, episode, start_frame)
+        matches = search_segments(
+            index,
+            query,
+            top_k=top_k,
+            exclude=(episode, start_frame),
+            one_per_episode=one_per_episode,
+        )
+    except Exception as error:
+        console.print(f"[red]Failed to search segments:[/red] {error}")
+        raise typer.Exit(code=1) from error
+
+    compared = [component_names[i] for i in index.component_indices]
+    console.print(
+        f"Compared {index.num_windows:,} windows of {duration_s:g} s "
+        f"on {len(compared)} state components ({settings.mode} mode)."
+    )
+    table = Table(
+        title=(
+            f"Closest to episode {episode}, "
+            f"{start_frame / summary.fps:.2f}–"
+            f"{(start_frame + settings.window_frames) / summary.fps:.2f} s"
+        )
+    )
+    table.add_column("Rank", justify="right")
+    table.add_column("Episode", justify="right")
+    table.add_column("Start s", justify="right")
+    table.add_column("End s", justify="right")
+    table.add_column("Distance", justify="right")
+    for rank, match in enumerate(matches, start=1):
+        table.add_row(
+            str(rank),
+            str(match.episode_index),
+            f"{match.start_s(summary.fps):.2f}",
+            f"{match.end_s(summary.fps):.2f}",
+            f"{match.distance:.3f}",
+        )
+    console.print(table)
+    console.print(
+        "Distance is the RMS difference in dataset standard deviations; "
+        "0 means identical."
+    )
+
+    rows = [
+        {
+            "episodeIndex": match.episode_index,
+            "startS": round(match.start_s(summary.fps), 4),
+            "endS": round(match.end_s(summary.fps), 4),
+            "distance": round(match.distance, 6),
+        }
+        for match in matches
+    ]
+    if output_json is not None:
+        output_json.parent.mkdir(parents=True, exist_ok=True)
+        output_json.write_text(
+            json.dumps(
+                {
+                    "dataset": {
+                        "repositoryId": repo_id,
+                        "resolvedRevision": summary.resolved_revision,
+                        "fps": summary.fps,
+                    },
+                    "query": {
+                        "episodeIndex": episode,
+                        "startS": round(start_frame / summary.fps, 4),
+                        "endS": round(
+                            (start_frame + settings.window_frames) / summary.fps, 4
+                        ),
+                    },
+                    "settings": {
+                        "windowFrames": settings.window_frames,
+                        "strideFrames": settings.stride_frames,
+                        "samples": settings.samples,
+                        "mode": settings.mode,
+                        "components": compared,
+                    },
+                    "matches": rows,
+                },
+                indent=2,
+                sort_keys=True,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        console.print(f"Saved JSON to [bold]{output_json}[/bold]")
+    if output_csv is not None:
+        output_csv.parent.mkdir(parents=True, exist_ok=True)
+        lines = ["episode_index,start_s,end_s,distance"] + [
+            f"{r['episodeIndex']},{r['startS']},{r['endS']},{r['distance']}"
+            for r in rows
+        ]
+        output_csv.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        console.print(f"Saved CSV to [bold]{output_csv}[/bold]")
+
+
 def _episode_video_inputs(
     metadata_path: Path | None,
     media_root: Path | None,
