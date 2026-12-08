@@ -36,6 +36,19 @@ class CheckpointStagingError(RuntimeError):
 RUNNER_STAGING_METADATA_OVERHEAD_BYTES = 16 * 4096
 
 
+# Text output heads that LeRobot 0.6.0 PI05 action inference never calls: it
+# reads the language model's hidden states and the action expert's
+# action_out_proj. The published checkpoints omit them (the fine-tuned run
+# set drop_unused_lm_head), so they keep their initial values and are
+# recorded in the verification report instead of failing it.
+UNUSED_PI05_OUTPUT_HEADS = frozenset(
+    {
+        "model.paligemma_with_expert.paligemma.lm_head.weight",
+        "model.paligemma_with_expert.gemma_expert.lm_head.weight",
+    }
+)
+
+
 def resolve_runner_staging_root(
     *,
     temp_directory: str | Path | None = None,
@@ -337,6 +350,12 @@ def load_staged_checkpoint_into_fresh_module(
         ) from error
     mapped = {target for target in mapping.values() if target in expected_keys}
     missing = sorted(expected_keys - mapped)
+    absent_unused = tuple(key for key in missing if key in UNUSED_PI05_OUTPUT_HEADS)
+    missing = [key for key in missing if key not in UNUSED_PI05_OUTPUT_HEADS]
+    transformations.extend(
+        f"{key}: unused-output-head-absent-from-checkpoint-left-initialized"
+        for key in absent_unused
+    )
     verified = not (missing or unexpected or mismatches or collisions)
     report = CheckpointVerificationReport(
         checkpoint_kind,
@@ -353,6 +372,7 @@ def load_staged_checkpoint_into_fresh_module(
         tuple(mismatches),
         tuple(collisions),
         verified,
+        absent_unused,
     )
     if not verified:
         raise CheckpointVerificationError(

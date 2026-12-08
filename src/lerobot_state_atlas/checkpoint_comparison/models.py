@@ -194,6 +194,7 @@ class CheckpointVerificationReport:
     shape_mismatches: tuple[str, ...]
     duplicate_target_collisions: tuple[str, ...]
     verified: bool
+    absent_unused_output_heads: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

@@ -570,7 +570,11 @@ def test_full_lerobot_statistics_are_accepted_as_unused(
     assert {"observation.state.q01", "observation.state.mean"} <= pre_keys
     assert "observation.images.top.q50" in pre_keys
     post_keys = set(result.postprocessor_state.tensor_keys)
-    assert {"action.count", "observation.state.q01", "observation.images.top.q99"} <= post_keys
+    assert {
+        "action.count",
+        "observation.state.q01",
+        "observation.images.top.q99",
+    } <= post_keys
 
 
 def test_unknown_statistic_is_still_rejected(tmp_path: Path, monkeypatch) -> None:
