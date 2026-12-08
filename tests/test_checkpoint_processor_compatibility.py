@@ -552,7 +552,8 @@ def full_lerobot_statistics() -> tuple[bytes, bytes]:
     for camera in ("left_wrist", "right_wrist", "top"):
         for stat in (*stats, "q01", "q99"):
             pre[f"observation.images.{camera}.{stat}"] = torch.full((3, 1, 1), 0.5)
-    post = vector_stats("action", 20)
+    # LeRobot saves the identical full statistics in the unnormalizer state.
+    post = dict(pre)
     return save_safetensors(pre), save_safetensors(post)
 
 
@@ -568,7 +569,8 @@ def test_full_lerobot_statistics_are_accepted_as_unused(
     pre_keys = set(result.preprocessor_state.tensor_keys)
     assert {"observation.state.q01", "observation.state.mean"} <= pre_keys
     assert "observation.images.top.q50" in pre_keys
-    assert "action.count" in set(result.postprocessor_state.tensor_keys)
+    post_keys = set(result.postprocessor_state.tensor_keys)
+    assert {"action.count", "observation.state.q01", "observation.images.top.q99"} <= post_keys
 
 
 def test_unknown_statistic_is_still_rejected(tmp_path: Path, monkeypatch) -> None:

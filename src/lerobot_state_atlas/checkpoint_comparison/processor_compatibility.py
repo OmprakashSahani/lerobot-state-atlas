@@ -88,7 +88,8 @@ PREPROCESSOR_FEATURES = (
     "observation.images.right_wrist",
     "observation.images.top",
 )
-POSTPROCESSOR_FEATURES = ("action",)
+# LeRobot writes the same full statistics into the unnormalizer state too.
+POSTPROCESSOR_FEATURES = PREPROCESSOR_FEATURES
 
 
 def _statistic_keys(features: tuple[str, ...]) -> set[str]:
