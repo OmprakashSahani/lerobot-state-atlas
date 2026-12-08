@@ -86,12 +86,18 @@ export interface UnavailableProjection {
   reason: string;
 }
 
+/** The operator's recorded next 50 actions for the same observation, when the bundle has them. */
+export type RecordedGroundTruth =
+  | { available: true; reason: null; relativeTimesSeconds: number[]; actions: number[][] }
+  | { available: false; reason: string };
+
 export interface ComparisonPlans {
   schema: ComparisonManifest["schema"];
   observationId: string;
   actionDimension: 14;
   chunkLength: 50;
   plans: [GeneratedPlan, GeneratedPlan];
+  recordedGroundTruth: RecordedGroundTruth;
   trajectoryProjection: AvailableProjection | UnavailableProjection;
 }
 
