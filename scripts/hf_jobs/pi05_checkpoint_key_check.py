@@ -83,4 +83,13 @@ for repo, revision, kind in ((BASE, BASE_REV, "base"), (FT, FT_REV, "fine-tuned"
     ):
         for item in items[:25]:
             print(f"  {label}: {item}")
+groups: dict[int, list[str]] = {}
+for name, parameter in policy.named_parameters(remove_duplicate=False):
+    groups.setdefault(id(parameter), []).append(name)
+for name in (
+    "model.paligemma_with_expert.paligemma.lm_head.weight",
+    "model.paligemma_with_expert.gemma_expert.lm_head.weight",
+):
+    aliases = next((g for g in groups.values() if name in g), [name])
+    print("aliases of", name, "->", aliases)
 print("KEYCHECK DONE")
