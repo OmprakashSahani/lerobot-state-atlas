@@ -531,3 +531,55 @@ def test_malformed_config_bytes_and_no_external_boundaries(
     result = verify_pi05_processor_assets(manifest, resolved)
     assert result.compatibility.tokenizer_verification_pending is True
     assert "first checkpoint" not in repr(result).lower()
+
+
+def full_lerobot_statistics() -> tuple[bytes, bytes]:
+    """Normalizer state as LeRobot saves it: every statistic of every feature."""
+    q01 = torch.arange(14, dtype=torch.float32)
+    stats = ("count", "max", "mean", "min", "std", "q10", "q50", "q90")
+
+    def vector_stats(prefix: str, offset: float) -> dict[str, torch.Tensor]:
+        values = {f"{prefix}.q01": q01 + offset, f"{prefix}.q99": q01 + offset + 10}
+        for stat in stats:
+            values[f"{prefix}.{stat}"] = (
+                torch.tensor([1000], dtype=torch.int64)
+                if stat == "count"
+                else q01 + offset + 5
+            )
+        return values
+
+    pre = vector_stats("observation.state", 0) | vector_stats("action", 20)
+    for camera in ("left_wrist", "right_wrist", "top"):
+        for stat in (*stats, "q01", "q99"):
+            pre[f"observation.images.{camera}.{stat}"] = torch.full((3, 1, 1), 0.5)
+    post = vector_stats("action", 20)
+    return save_safetensors(pre), save_safetensors(post)
+
+
+def test_full_lerobot_statistics_are_accepted_as_unused(
+    tmp_path: Path, monkeypatch
+) -> None:
+    manifest, resolved, _ = runner_assets(
+        tmp_path, monkeypatch, states=full_lerobot_statistics()
+    )
+
+    result = verify_pi05_processor_assets(manifest, resolved)
+
+    pre_keys = set(result.preprocessor_state.tensor_keys)
+    assert {"observation.state.q01", "observation.state.mean"} <= pre_keys
+    assert "observation.images.top.q50" in pre_keys
+    assert "action.count" in set(result.postprocessor_state.tensor_keys)
+
+
+def test_unknown_statistic_is_still_rejected(tmp_path: Path, monkeypatch) -> None:
+    pre, post = full_lerobot_statistics()
+    from safetensors.torch import load as load_safetensors
+
+    tensors = load_safetensors(pre)
+    tensors["observation.state.median_of_means"] = torch.zeros(14)
+    manifest, resolved, _ = runner_assets(
+        tmp_path, monkeypatch, states=(save_safetensors(tensors), post)
+    )
+
+    with pytest.raises(PI05ProcessorVerificationError, match="median_of_means"):
+        verify_pi05_processor_assets(manifest, resolved)
