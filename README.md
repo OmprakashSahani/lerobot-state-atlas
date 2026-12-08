@@ -59,6 +59,42 @@ The summary includes information such as:
 - available features
 - state component names and dimensions
 
+## Audit episode start and end poses
+
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/OmprakashSahani/lerobot-state-atlas/blob/feat/rest-pose-audit/notebooks/rest_pose_audit.ipynb)
+
+A policy deployed from the robot's rest pose relies on demonstrations that
+begin there. When operators don't return the arms fully to rest between
+episodes, the policy sees few frames at rest and can hesitate or freeze at the
+start. The rest-pose audit makes this measurable for any LeRobot dataset:
+
+    uv run lerobot-state-atlas audit-rest-pose \
+      DreamMachines/actuator_unboxing_4h_diverse \
+      --urdf .cache/robot-models/trlc-dk1/TRLC-DK1-Follower.urdf
+
+It reports:
+
+- every episode whose **first** or **last** state is away from rest, worst
+  first, with the arm and joint responsible;
+- with `--urdf`, how far the tool point is from its rest position, measured in
+  each arm's own base frame;
+- how many frames in the whole dataset have every joint near rest, and how
+  many episodes pass through rest at all.
+
+Grippers are excluded from the comparison because their units differ from
+joint angles. A pose is away from rest when any joint is more than
+`--joint-tolerance-deg` (default 10°) from rest, or, with `--urdf`, when the
+tool point is more than `--tool-tolerance-cm` (default 3 cm) away.
+
+Pass the robot's real rest pose with `--rest-pose`, either as one value per
+state component or as `name=value` pairs covering every joint. Without it, the
+rest pose is estimated as the median episode start, and the report says so.
+
+Outputs are a deterministic JSON report (`--output-json`) and a self-contained
+one-page HTML report (`--output-html`). The command reads only state tables,
+not videos. The Colab notebook runs it on the free CPU runtime for any
+dataset ID, with no local setup.
+
 ## Generate a static workspace plot
 
 Create a dual-arm PNG for one episode:
@@ -92,7 +128,7 @@ Create a self-contained offline HTML visualization:
       --episode 1 \
       --episode 2 \
       --voxel-size 0.02 \
-      --arm-spacing 0.8 \
+      --arm-spacing 0.685 \
       --output artifacts/episodes-0-1-2-shared-workspace.html
 
 The interactive visualization provides:
@@ -124,7 +160,7 @@ For larger selections, generate a coverage-only heatmap while loading episodes i
       --episode-end 99 \
       --episode-batch-size 10 \
       --voxel-size 0.02 \
-      --arm-spacing 0.8 \
+      --arm-spacing 0.685 \
       --output artifacts/episodes-0-99-aggregated-workspace.html
 
 `--episode-end` is inclusive. The command:
@@ -163,7 +199,7 @@ The default shared-frame placement uses zero arm rotations and positions the arm
 - left base: `(0, +arm_spacing / 2, 0)`
 - right base: `(0, -arm_spacing / 2, 0)`
 
-The default `--arm-spacing 0.8` value is configurable. It is an approximate starting assumption rather than a confirmed robot calibration.
+The default `--arm-spacing` is 0.685 m, measured by Dream Machines between the centres of the two bottom actuators of their bimanual TRLC-DK1 cell. Arm orientation and height offsets are still assumed to be zero and are not calibrated.
 
 The aggregated view intentionally omits individual trajectory lines and playback. This keeps memory usage and HTML size practical when analysing tens, hundreds, or all dataset episodes.
 
@@ -188,7 +224,7 @@ The current default shared-frame convention places the bases laterally along wor
 - left base: `(0, +arm_spacing / 2, 0)`
 - right base: `(0, -arm_spacing / 2, 0)`
 
-The spacing is configurable through `--arm-spacing`; its default `0.8 m` value is provisional and should not be treated as calibrated physical geometry.
+The spacing is configurable through `--arm-spacing`; its default `0.685 m` value is the measured centre-to-centre distance on the Dream Machines cell. Orientation and height offsets are not calibrated.
 
 ## Example validation
 
@@ -342,8 +378,10 @@ orbit, pan, zoom, and camera reset. Runtime arm spacing is a display and query
 configuration relative to the exported baseline: the left arm receives
 `+(spacing - manifestSpacing) / 2` on world Y and the right arm receives the
 negative delta. The same adjustment applies to coverage, base references,
-selection queries, and trajectories. The manifest's current `0.8 m` baseline is
-provisional configurable geometry, not calibrated geometry.
+selection queries, and trajectories. The `demo-v2` manifest was exported at a
+provisional `0.8 m`; the viewer opens Dream Machines TRLC-DK1 bundles at the
+measured `0.685 m` instead, without modifying the immutable bundle. Arm
+orientation and height offsets remain uncalibrated.
 
 The viewer exposes an independent environment-layer v1.0 contract and an honest
 production unavailable state: no validated Gaussian Splat scan or
@@ -476,8 +514,8 @@ older immutable browser response.
 
 ## Current validation status
 
-- 168 Python tests passed
-- 15 frontend tests passed
+- 952 Python tests passed
+- 350 frontend tests passed
 - Ruff lint passed
 - Ruff formatting check passed
 - Frontend lint and TypeScript checks passed
