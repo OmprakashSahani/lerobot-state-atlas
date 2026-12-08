@@ -529,7 +529,17 @@ Run it locally with:
 
     npm run dev
 
-Then open `http://localhost:3000`, `/methodology`, or `/viewer/demo`.
+Then open `http://localhost:3000`, `/methodology`, `/viewer/demo`, or
+`/checkpoint-comparison`.
+
+`/checkpoint-comparison` shows the first real Base vs Fine-tuned π0.5
+comparison: one camera observation from episode 7, with both 50-step action
+plans set against the operator's recorded actions. It is a single, probably
+in-training observation, so it shows the pipeline works and is not an accuracy
+claim. Inputs, results and limits are in
+[`results/pi05-real-run-2026-12-08`](results/pi05-real-run-2026-12-08/README.md);
+how it was run is in
+[`docs/checkpoint-comparison-runner.md`](docs/checkpoint-comparison-runner.md).
 
 For Vercel, import this Git repository and set the project root directory to
 `apps/web`. No environment variables, API routes, Python runtime, dataset
@@ -547,8 +557,8 @@ older immutable browser response.
 
 ## Current validation status
 
-- 952 Python tests passed
-- 350 frontend tests passed
+- 984 Python tests passed
+- 365 frontend tests passed
 - Ruff lint passed
 - Ruff formatting check passed
 - Frontend lint and TypeScript checks passed
