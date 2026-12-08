@@ -97,7 +97,7 @@ dataset ID, with no local setup.
 
 ## Find similar moments across episodes
 
-[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/OmprakashSahani/lerobot-state-atlas/blob/feat/segment-search/notebooks/segment_search.ipynb)
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/OmprakashSahani/lerobot-state-atlas/blob/main/notebooks/segment_search.ipynb)
 
 Pick a short stretch of one episode, for example the moment a gripper lets go
 of a part, and find the most similar stretches of motion across the dataset.
