@@ -36,9 +36,12 @@ export default function MethodologyPage() {
           <code>Rz(yaw) · Ry(pitch) · Rx(roll)</code>.
         </p>
         <p>
-          The demo places the left base at world Y +0.4 m and the right base at
-          world Y −0.4 m. The resulting 0.8 m separation is provisional,
-          configurable, and not a claim about calibrated robot geometry.
+          The demo bundle was exported with the left base at world Y +0.4 m
+          and the right base at world Y −0.4 m. The viewer then shifts both
+          arms symmetrically to the 0.685 m spacing measured by Dream Machines
+          between the centres of the two bottom actuators. That spacing is
+          measured; arm orientation and height offsets are still assumed to be
+          zero and are not calibrated.
         </p>
       </section>
 

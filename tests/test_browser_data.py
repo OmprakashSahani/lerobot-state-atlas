@@ -1493,3 +1493,11 @@ def test_export_requests_raw_grippers_only_for_playback_trajectories(
     assert manifest["trajectoryState"]["gripper"]["available"] is True
     assert trajectory["episodes"][0]["leftRecordedGripperValues"] == [-0.5, 2.5]
     assert trajectory["episodes"][0]["rightRecordedGripperValues"] == [10.0, -20.0]
+
+
+def test_spacing_disclosure_matches_exported_spacing() -> None:
+    from lerobot_state_atlas.browser_data.export import spacing_disclosure
+
+    assert spacing_disclosure(0.8).startswith("The 0.8 metre default")
+    assert "measured by Dream Machines" in spacing_disclosure(0.685)
+    assert spacing_disclosure(0.5).startswith("The 0.5 metre arm spacing")

@@ -57,6 +57,11 @@ import {
   EpisodeAnalysisPanel,
   type TrajectoryState,
 } from "./EpisodeAnalysisPanel";
+import {
+  MEASURED_DK1_SPACING_SOURCE,
+  initialArmSpacing,
+  measuredArmSpacing,
+} from "@/lib/coordinates/measuredGeometry";
 import { useAtlasData } from "./AtlasDataProvider";
 import { useViewerStore } from "./ViewerStore";
 
@@ -328,9 +333,10 @@ export function AtlasViewer() {
 
   useEffect(() => {
     if (atlas.status === "ready" && viewer.spacing === 0.8) {
-      viewer.setSpacing(atlas.data.manifest.coverage.armSpacing);
+      viewer.setSpacing(initialArmSpacing(atlas.data.manifest));
     }
-    // Initialize once from the exported baseline; runtime changes are user-owned.
+    // Initialize once from measured geometry when known, otherwise the
+    // exported baseline; runtime changes are user-owned.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [atlas.status]);
 
@@ -551,6 +557,7 @@ export function AtlasViewer() {
   }
 
   const { manifest, preparedArms, coverage } = atlas.data;
+  const measuredSpacing = measuredArmSpacing(manifest);
   const hasEpisodeVideos = manifest.payloads.some(
     (payload) => payload.kind === "episode-videos",
   );
@@ -589,7 +596,7 @@ export function AtlasViewer() {
     const parsedSpacing = rawSpacing === "" ? Number.NaN : Number(rawSpacing);
 
     if (!input || !Number.isFinite(parsedSpacing)) {
-      if (input) input.value = viewer.spacing.toFixed(2);
+      if (input) input.value = viewer.spacing.toFixed(3);
       return;
     }
 
@@ -917,7 +924,7 @@ export function AtlasViewer() {
         />
 
         <section className="control-section robot-setup" aria-labelledby="robot-setup-heading">
-          <div className="section-title-row"><h2 id="robot-setup-heading">Robot setup</h2><span>Provisional geometry</span></div>
+          <div className="section-title-row"><h2 id="robot-setup-heading">Robot setup</h2><span>{measuredSpacing === null ? "Provisional geometry" : "Measured spacing"}</span></div>
           <p className="control-help">
             Distance between the left and right arm bases in the shared world.
             Both arms move symmetrically when this value changes.
@@ -925,7 +932,7 @@ export function AtlasViewer() {
 
           <div className="spacing-current" aria-live="polite">
             <span>Current shared-world spacing</span>
-            <strong>{viewer.spacing.toFixed(2)} m</strong>
+            <strong>{viewer.spacing.toFixed(3)} m</strong>
           </div>
 
           <form
@@ -942,15 +949,15 @@ export function AtlasViewer() {
             <div className="spacing-input-row">
               <input
                 aria-describedby="arm-spacing-help"
-                defaultValue={viewer.spacing.toFixed(2)}
+                defaultValue={viewer.spacing.toFixed(3)}
                 id="arm-spacing-number"
                 inputMode="decimal"
-                key={`arm-spacing-${viewer.spacing.toFixed(2)}`}
+                key={`arm-spacing-${viewer.spacing.toFixed(3)}`}
                 max={MAX_ARM_SPACING}
                 min={MIN_ARM_SPACING}
                 onBlur={commitSpacingInput}
                 ref={spacingInputRef}
-                step="0.01"
+                step="0.005"
                 type="number"
               />
               <button className="compact-button" type="submit">
@@ -960,14 +967,14 @@ export function AtlasViewer() {
           </form>
 
           <label className="field-label" htmlFor="arm-spacing-slider">
-            Arm spacing slider: {viewer.spacing.toFixed(2)} m
+            Arm spacing slider: {viewer.spacing.toFixed(3)} m
           </label>
           <input
             id="arm-spacing-slider"
             max={MAX_ARM_SPACING}
             min={MIN_ARM_SPACING}
             onChange={(event) => viewer.setSpacing(Number(event.target.value))}
-            step="0.02"
+            step="0.005"
             type="range"
             value={viewer.spacing}
           />
@@ -981,11 +988,15 @@ export function AtlasViewer() {
             <button
               className="compact-button"
               type="button"
-              onClick={() => viewer.setSpacing(manifest.coverage.armSpacing)}
+              onClick={() => viewer.setSpacing(initialArmSpacing(manifest))}
             >
-              Restore manifest spacing
+              {measuredSpacing === null ? "Restore manifest spacing" : "Restore measured spacing"}
             </button>
-            <small>Manifest baseline: {manifest.coverage.armSpacing.toFixed(2)} m</small>
+            <small>
+              {measuredSpacing === null
+                ? `Manifest baseline: ${manifest.coverage.armSpacing.toFixed(2)} m`
+                : `Measured: ${measuredSpacing.toFixed(3)} m · bundle exported at ${manifest.coverage.armSpacing.toFixed(2)} m`}
+            </small>
           </div>
         </section>
 
@@ -1108,7 +1119,11 @@ export function AtlasViewer() {
           <div><span>Requested dataset ref</span><strong>{manifest.dataset.requestedRevision}</strong></div><div><span>Resolved HF commit</span><strong title={manifest.dataset.resolvedRevision}>{manifest.dataset.resolvedRevision.slice(0, 12)}…</strong></div><div><span>LeRobot metadata</span><strong>{manifest.dataset.lerobotCodebaseVersion}</strong></div><div><span>LeRobot package</span><strong>{manifest.dataset.lerobotPackageVersion}</strong></div><div><span>Repository HEAD</span><strong title={manifest.exporter.repositoryHeadCommit}>{manifest.exporter.repositoryHeadCommit.slice(0, 12)}…</strong></div>
         </section>
         {manifest.exporter.workingTreeDirty ? <div className="source-warning" role="note"><strong>Uncommitted exporter source</strong><p>{manifest.exporter.sourceDescription}</p></div> : null}
-        <div className="spacing-warning" role="note"><strong>Provisional geometry</strong><p>{manifest.coverage.spacingDisclosure}</p></div>
+        {measuredSpacing === null ? (
+          <div className="spacing-warning" role="note"><strong>Provisional geometry</strong><p>{manifest.coverage.spacingDisclosure}</p></div>
+        ) : (
+          <div className="spacing-warning" role="note"><strong>Measured spacing</strong><p>{MEASURED_DK1_SPACING_SOURCE} The viewer opens at {measuredSpacing.toFixed(3)} m. Arm orientation and height offsets are not yet calibrated.</p></div>
+        )}
       </aside>
       <EpisodeAnalysisPanel
         coverage={coverage}
