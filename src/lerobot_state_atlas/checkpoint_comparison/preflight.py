@@ -142,8 +142,23 @@ def _device_index(device: str) -> int:
 def _default_capability_checker(
     capability: tuple[int, int], supported: tuple[str, ...]
 ) -> bool:
-    expected = f"sm_{capability[0]}{capability[1]}"
-    return expected in supported
+    """Return whether Torch ships kernels that run on this compute capability.
+
+    CUDA binaries built for sm_XY run on any GPU with the same major version
+    and a minor version of at least Y (an sm_86 build runs on an sm_89 L4).
+    PTX targets (compute_XY) can be JIT-compiled for any newer capability.
+    """
+    major, minor = capability
+    for entry in supported:
+        kind, _, digits = entry.partition("_")
+        if not digits.isdigit() or len(digits) < 2:
+            continue
+        built_major, built_minor = int(digits[:-1]), int(digits[-1])
+        if kind == "sm" and built_major == major and built_minor <= minor:
+            return True
+        if kind == "compute" and (built_major, built_minor) <= (major, minor):
+            return True
+    return False
 
 
 def _recheck_entry(entry: InputInventoryEntry) -> None:

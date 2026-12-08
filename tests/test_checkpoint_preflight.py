@@ -495,3 +495,26 @@ def test_unusable_staging_root_fails_before_hardware(tmp_path: Path) -> None:
             temp_directory=staging_root,
         )
     assert hardware.calls == 0
+
+
+@pytest.mark.parametrize(
+    ("capability", "supported", "expected"),
+    [
+        ((8, 6), ("sm_80", "sm_86"), True),
+        ((8, 9), ("sm_75", "sm_80", "sm_86", "sm_90"), True),
+        ((9, 0), ("sm_86", "sm_90"), True),
+        ((12, 0), ("sm_90", "sm_120"), True),
+        ((8, 0), ("sm_86", "sm_90"), False),
+        ((7, 0), ("sm_75", "sm_80"), False),
+        ((10, 0), ("sm_90",), False),
+        ((10, 0), ("sm_90", "compute_90"), True),
+    ],
+)
+def test_default_capability_checker_uses_binary_compatibility(
+    capability, supported, expected
+) -> None:
+    from lerobot_state_atlas.checkpoint_comparison.preflight import (
+        _default_capability_checker,
+    )
+
+    assert _default_capability_checker(capability, supported) is expected
