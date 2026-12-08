@@ -95,6 +95,39 @@ one-page HTML report (`--output-html`). The command reads only state tables,
 not videos. The Colab notebook runs it on the free CPU runtime for any
 dataset ID, with no local setup.
 
+## Find similar moments across episodes
+
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/OmprakashSahani/lerobot-state-atlas/blob/feat/segment-search/notebooks/segment_search.ipynb)
+
+Pick a short stretch of one episode, for example the moment a gripper lets go
+of a part, and find the most similar stretches of motion across the dataset.
+Use the matches to exclude a failure mode from training or to oversample a
+hard moment:
+
+    uv run lerobot-state-atlas search-segments \
+      DreamMachines/actuator_unboxing_4h_diverse \
+      --episode 12 --start-s 4.0 --duration-s 3.0 \
+      --top-k 20 --output-csv matches.csv
+
+Every episode is cut into overlapping windows of the query's length
+(`--stride-s`, default 0.2 s), each window is resampled to 32 samples, and
+windows are ranked by distance to the query. State components are scaled by
+their dataset-wide standard deviation, so joints and grippers weigh
+comparably. The distance is the RMS difference in those units: 0 means
+identical, and 1 means one standard deviation apart on average. Matches never
+overlap each other or the query.
+
+- `--mode shape` subtracts each window's mean, so the same motion made
+  somewhere else in the workspace still matches.
+- `--component right_` or `--component gripper` restricts the comparison to
+  matching state components; repeat it to combine.
+- `--one-per-episode` returns at most one match per episode.
+
+Matching uses recorded states, not video. It finds motions that look alike in
+joint space, such as a gripper opening early, but cannot see what happened to
+the object. On the 1,344-episode demo dataset, indexing takes well under a
+second on a CPU and each query takes a few hundredths of a second.
+
 ## Generate a static workspace plot
 
 Create a dual-arm PNG for one episode:
