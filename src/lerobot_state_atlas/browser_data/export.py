@@ -61,6 +61,26 @@ _SPACING_DISCLOSURE = (
     "The 0.8 metre default arm spacing is provisional, configurable, "
     "and is not calibrated physical geometry."
 )
+_MEASURED_DK1_ARM_SPACING_M = 0.685
+
+
+def spacing_disclosure(arm_spacing: float) -> str:
+    """Describe how trustworthy the exported arm spacing is."""
+    if arm_spacing == 0.8:
+        # Kept verbatim so earlier bundles reproduce byte for byte.
+        return _SPACING_DISCLOSURE
+    if arm_spacing == _MEASURED_DK1_ARM_SPACING_M:
+        return (
+            "The 0.685 metre arm spacing was measured by Dream Machines between "
+            "the centres of the two bottom actuators. Arm orientation and height "
+            "offsets are assumed to be zero and are not calibrated."
+        )
+    return (
+        f"The {arm_spacing:g} metre arm spacing is configurable and is not "
+        "calibrated physical geometry."
+    )
+
+
 _FULL_COMMIT_SHA = re.compile(r"^[0-9a-fA-F]{40}$")
 
 
@@ -424,7 +444,7 @@ def build_browser_data_documents(
             },
             "armSpacing": arm_spacing,
             "spacingCalibrated": False,
-            "spacingDisclosure": _SPACING_DISCLOSURE,
+            "spacingDisclosure": spacing_disclosure(arm_spacing),
         },
         "coordinates": {
             "lengthUnit": "metre",

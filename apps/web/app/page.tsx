@@ -34,8 +34,8 @@ export default function HomePage() {
             </Link>
           </div>
           <p className="calibration-note">
-            The demo&apos;s 0.8 m arm spacing is a configurable visualization
-            assumption, not calibrated physical geometry.
+            The demo opens at the 68.5 cm arm spacing measured on the Dream
+            Machines cell. Arm orientation and height are not yet calibrated.
           </p>
         </div>
         <div className="hero-visual" aria-hidden="true">

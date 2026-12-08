@@ -298,7 +298,7 @@ describe("accessible product content", () => {
     expect(
       screen.getByRole("link", { name: "Plan a workspace capture" }),
     ).toHaveAttribute("href", "/capture-guide");
-    expect(screen.getByText(/not calibrated physical geometry/i)).toBeVisible();
+    expect(screen.getByText(/68\.5 cm arm spacing measured/i)).toBeVisible();
   });
 
   it("preserves primary navigation and exposes the capture guide", () => {
@@ -482,15 +482,18 @@ describe("accessible product content", () => {
       screen.getByRole("heading", { name: "Robot setup" }),
     ).toBeVisible();
     expect(screen.getByLabelText("Arm spacing (metres)")).toHaveValue(0.8);
+    expect(setSpacingMock).toHaveBeenCalledWith(0.685);
     expect(screen.getByLabelText(/Arm spacing slider/)).toBeVisible();
     expect(
       screen.getByRole("button", { name: "Apply spacing" }),
     ).toBeVisible();
     expect(
-      screen.getByRole("button", { name: "Restore manifest spacing" }),
+      screen.getByRole("button", { name: "Restore measured spacing" }),
     ).toBeVisible();
-    expect(screen.getByText("Manifest baseline: 0.80 m")).toBeVisible();
-    expect(screen.getByText(manifest.coverage.spacingDisclosure)).toBeVisible();
+    expect(
+      screen.getByText("Measured: 0.685 m · bundle exported at 0.80 m"),
+    ).toBeVisible();
+    expect(screen.getByText(/Measured by Dream Machines: 68\.5 cm/)).toBeVisible();
     expect(screen.getByText("Requested dataset ref")).toBeVisible();
     expect(screen.getByText("Resolved HF commit")).toBeVisible();
     expect(screen.getByText("Repository HEAD")).toBeVisible();
@@ -958,11 +961,9 @@ describe("accessible product content", () => {
     expect(input).toHaveValue(0.8);
 
     fireEvent.click(
-      screen.getByRole("button", { name: "Restore manifest spacing" }),
+      screen.getByRole("button", { name: "Restore measured spacing" }),
     );
-    expect(setSpacingMock).toHaveBeenLastCalledWith(
-      manifest.coverage.armSpacing,
-    );
+    expect(setSpacingMock).toHaveBeenLastCalledWith(0.685);
   });
 
   it("exposes accessible playback controls after lazy activation", async () => {

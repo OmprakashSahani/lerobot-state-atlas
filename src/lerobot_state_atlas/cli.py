@@ -60,6 +60,10 @@ app = typer.Typer(
 
 console = Console()
 
+# Measured on the Dream Machines bimanual TRLC-DK1 cell: 68.5 cm between the
+# centres of the two bottom actuators, both arms facing forward.
+MEASURED_DK1_ARM_SPACING_M = 0.685
+
 
 @app.callback()
 def callback() -> None:
@@ -462,7 +466,7 @@ def interactive_workspace(
         help="Workspace voxel edge length in metres.",
     ),
     arm_spacing: float = typer.Option(
-        0.8,
+        MEASURED_DK1_ARM_SPACING_M,
         "--arm-spacing",
         help=(
             "Lateral distance in metres between the left and right "
@@ -621,7 +625,7 @@ def aggregate_workspace(
         help="Workspace voxel edge length in metres.",
     ),
     arm_spacing: float = typer.Option(
-        0.8,
+        MEASURED_DK1_ARM_SPACING_M,
         "--arm-spacing",
         help=(
             "Lateral distance in metres between the left and right "
@@ -735,6 +739,224 @@ def aggregate_workspace(
         "[yellow]Coordinate note:[/yellow] "
         "left and right arms are shown in one shared world frame."
     )
+
+
+@app.command("audit-rest-pose")
+def audit_rest_pose_command(
+    repo_id: str = typer.Argument(
+        ...,
+        help="Hugging Face repository ID of the LeRobot dataset.",
+    ),
+    dataset_revision: str | None = typer.Option(
+        None,
+        "--dataset-revision",
+        help="Dataset branch, tag, or commit. Defaults to the LeRobot codebase tag.",
+    ),
+    episode_start: int = typer.Option(
+        0,
+        "--episode-start",
+        help="First episode index to audit.",
+    ),
+    episode_end: int | None = typer.Option(
+        None,
+        "--episode-end",
+        help="Last episode index to audit, inclusive. Defaults to the last episode.",
+    ),
+    episode_batch_size: int = typer.Option(
+        64,
+        "--episode-batch-size",
+        help="Maximum number of episodes loaded in each batch.",
+    ),
+    rest_pose: str | None = typer.Option(
+        None,
+        "--rest-pose",
+        help=(
+            "The robot's rest pose, as one comma-separated value per state "
+            "component or as name=value pairs for every joint. When omitted, "
+            "the median episode start is used."
+        ),
+    ),
+    joint_tolerance_deg: float = typer.Option(
+        10.0,
+        "--joint-tolerance-deg",
+        help="A joint further than this from rest marks the pose as away from rest.",
+    ),
+    urdf_path: Path | None = typer.Option(
+        None,
+        "--urdf",
+        help="Optional TRLC-DK1 follower URDF for tool-point distances.",
+        exists=True,
+        file_okay=True,
+        dir_okay=False,
+        readable=True,
+        resolve_path=True,
+    ),
+    tool_tolerance_cm: float = typer.Option(
+        3.0,
+        "--tool-tolerance-cm",
+        help="With --urdf, a tool point further than this from rest is also flagged.",
+    ),
+    output_json: Path = typer.Option(
+        Path("rest-pose-audit.json"),
+        "--output-json",
+        help="Destination JSON report.",
+    ),
+    output_html: Path | None = typer.Option(
+        Path("rest-pose-audit.html"),
+        "--output-html",
+        help="Destination HTML report.",
+    ),
+) -> None:
+    """Find episodes that start or end away from the robot's rest pose."""
+    from math import degrees, radians
+
+    from lerobot_state_atlas.rest_pose import (
+        EndpointCollector,
+        audit_rest_pose,
+        count_frames_near_rest,
+        endpoint_tool_distances,
+        estimate_rest_pose,
+        group_state_components,
+        parse_rest_pose,
+    )
+    from lerobot_state_atlas.rest_pose_report import (
+        DatasetIdentity,
+        save_audit_html,
+        save_audit_json,
+    )
+    from lerobot_state_atlas.state import iter_coverage_state_batches
+
+    try:
+        if episode_start < 0:
+            raise ValueError("Episode start must be nonnegative.")
+        if episode_batch_size <= 0:
+            raise ValueError("Episode batch size must be greater than zero.")
+        if not isfinite(joint_tolerance_deg) or joint_tolerance_deg <= 0.0:
+            raise ValueError("Joint tolerance must be finite and greater than zero.")
+        if not isfinite(tool_tolerance_cm) or tool_tolerance_cm <= 0.0:
+            raise ValueError("Tool tolerance must be finite and greater than zero.")
+
+        console.print(f"Loading metadata for [bold]{repo_id}[/bold]...")
+        summary = load_dataset_summary(repo_id, requested_revision=dataset_revision)
+        last_episode = (
+            summary.total_episodes - 1 if episode_end is None else episode_end
+        )
+        if last_episode < episode_start:
+            raise ValueError(
+                "Episode end must be greater than or equal to episode start."
+            )
+        if last_episode >= summary.total_episodes:
+            raise ValueError(
+                "Episode end must be less than the dataset "
+                f"episode count ({summary.total_episodes})."
+            )
+
+        component_names = _state_component_names(summary)
+        groups = group_state_components(component_names)
+        reference = (
+            None if rest_pose is None else parse_rest_pose(rest_pose, component_names)
+        )
+        episodes = tuple(range(episode_start, last_episode + 1))
+        joint_tolerance = radians(joint_tolerance_deg)
+
+        def batches():
+            for batch in iter_coverage_state_batches(
+                repo_id,
+                episodes,
+                episode_batch_size=episode_batch_size,
+                revision=summary.resolved_revision,
+            ):
+                yield batch.episode_indices, batch.states
+
+        console.print(
+            f"Reading episode start and end states for {len(episodes):,} episodes..."
+        )
+        collector = EndpointCollector()
+        for episode_indices, states in batches():
+            collector.update(episode_indices, states)
+        endpoints = collector.finalize()
+        resolved_reference = (
+            estimate_rest_pose(endpoints) if reference is None else reference
+        )
+
+        console.print("Counting frames near the rest pose...")
+        near_rest = count_frames_near_rest(
+            batches(),
+            component_names,
+            resolved_reference,
+            joint_tolerance_rad=joint_tolerance,
+        )
+
+        tool_distances = None
+        if urdf_path is not None:
+            if {group.name for group in groups} != {"left", "right"}:
+                raise ValueError(
+                    "--urdf currently supports bimanual TRLC-DK1 state layouts only."
+                )
+            model = load_robot_model(urdf_path)
+            tool_distances = endpoint_tool_distances(
+                endpoints,
+                resolved_reference,
+                component_names,
+                model,
+                {
+                    arm: build_trlc_dk1_joint_component_map(arm)
+                    for arm in ("left", "right")
+                },
+            )
+
+        audit = audit_rest_pose(
+            endpoints,
+            component_names,
+            reference=reference,
+            joint_tolerance_rad=joint_tolerance,
+            tool_tolerance_m=tool_tolerance_cm / 100.0,
+            tool_distances=tool_distances,
+            near_rest=near_rest,
+        )
+        dataset = DatasetIdentity(
+            repo_id=repo_id,
+            resolved_revision=summary.resolved_revision,
+            fps=summary.fps,
+            robot_type=summary.robot_type,
+        )
+        save_audit_json(audit, dataset, output_json)
+        if output_html is not None:
+            save_audit_html(audit, dataset, output_html)
+    except Exception as error:
+        console.print(f"[red]Failed to audit rest pose:[/red] {error}")
+        raise typer.Exit(code=1) from error
+
+    total = audit.num_episodes
+    console.print(
+        f"[bold]{len(audit.flagged_start_episodes):,}[/bold] of {total:,} episodes "
+        "start away from rest; "
+        f"[bold]{len(audit.flagged_end_episodes):,}[/bold] end away from rest."
+    )
+    console.print(
+        f"{near_rest.frames_near_rest:,} of {near_rest.total_frames:,} frames "
+        f"({near_rest.fraction_near_rest:.2%}) are within "
+        f"{joint_tolerance_deg:g}° of rest on every joint."
+    )
+    table = Table(title="Furthest episode starts")
+    table.add_column("Episode", justify="right")
+    for group in audit.groups:
+        table.add_column(f"{group.name} worst joint")
+    for episode in audit.flagged_start_episodes[:10]:
+        table.add_row(
+            str(episode.episode_index),
+            *(
+                f"{degrees(arm.max_joint_deviation_rad):.1f}° {arm.worst_joint}"
+                for arm in episode.start
+            ),
+        )
+    if audit.flagged_start_episodes:
+        console.print(table)
+    for note in audit.notes:
+        console.print(f"[yellow]Note:[/yellow] {note}")
+    console.print(f"Saved JSON report to [bold]{output_json}[/bold]")
+    if output_html is not None:
+        console.print(f"Saved HTML report to [bold]{output_html}[/bold]")
 
 
 def _episode_video_inputs(
@@ -884,7 +1106,7 @@ def export_browser_data_command(
         help="Workspace voxel edge length in metres.",
     ),
     arm_spacing: float = typer.Option(
-        0.8,
+        MEASURED_DK1_ARM_SPACING_M,
         "--arm-spacing",
         help="Provisional lateral distance between arm bases in metres.",
     ),
