@@ -196,8 +196,8 @@ def provenance(model: RobotModel | None = None) -> RobotProjectionProvenance:
         angle_unit="radian",
         handedness="right-handed",
         output_coordinate_frame="explicit-synthetic-shared-world",
-        rotation_representation="unit-quaternion",
-        rotation_component_order=("x", "y", "z", "w"),
+        rotation_representation="quaternion",
+        rotation_component_order=("X", "Y", "Z", "W"),
         gripper_semantic_disclaimer=(
             "Generated raw device-specific targets; no calibrated jaw geometry."
         ),

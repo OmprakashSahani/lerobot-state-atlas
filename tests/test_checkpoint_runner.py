@@ -1,4 +1,5 @@
 from contextlib import contextmanager
+import hashlib
 from dataclasses import replace
 import json
 from types import SimpleNamespace
@@ -63,21 +64,59 @@ def test_preflight_errors_are_phase_tagged(phase: str) -> None:
     assert raised.value.phase == phase
 
 
+SIX_JOINT_URDF = """<robot name="six_joint_test_arm">
+  <link name="base_link"/>
+  {links}
+  <link name="tool0"/>
+  {joints}
+  <joint name="tool_joint" type="fixed">
+    <parent link="link6"/><child link="tool0"/>
+    <origin xyz="0 0 0.05" rpy="0 0 0"/>
+  </joint>
+</robot>
+"""
+
+
+def six_joint_urdf() -> bytes:
+    links = "".join(f'<link name="link{i}"/>' for i in range(1, 7))
+    joints = "".join(
+        f'<joint name="joint{i}" type="revolute">'
+        f'<parent link="{"base_link" if i == 1 else f"link{i - 1}"}"/>'
+        f'<child link="link{i}"/>'
+        f'<origin xyz="0 0 0.1" rpy="0 0 0"/>'
+        f'<axis xyz="{"0 0 1" if i % 2 else "0 1 0"}"/>'
+        f'<limit lower="-3.0" upper="3.0" effort="1" velocity="1"/>'
+        "</joint>"
+        for i in range(1, 7)
+    )
+    return SIX_JOINT_URDF.format(links=links, joints=joints).encode()
+
+
+@pytest.mark.parametrize("real_projection", [False, True])
 def test_fake_full_lifecycle_installs_deterministic_v1_1_run(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, real_projection
 ) -> None:
-    path, _ = _manifest(
-        tmp_path,
-        lambda value: (
+    def mutate(value):
+        value["output"].update(replaceExisting=True)
+        if not real_projection:
             value["projection"].update(
                 mode="unavailable",
                 unavailableReason="Synthetic test has no FK.",
                 acknowledgeUncalibratedArmTransforms=False,
                 acknowledgeRecordedLimitViolations=False,
             )
-            or value["output"].update(replaceExisting=True)
-        ),
-    )
+            return
+        urdf = six_joint_urdf()
+        (tmp_path / value["robot"]["urdfPath"]).write_bytes(urdf)
+        value["robot"].update(
+            urdfByteCount=len(urdf), urdfSha256=hashlib.sha256(urdf).hexdigest()
+        )
+        value["projection"].update(
+            jointLimitPolicy="allow-with-recorded-violations",
+            acknowledgeRecordedLimitViolations=True,
+        )
+
+    path, _ = _manifest(tmp_path, mutate)
     source = observation()
     manifest = load_checkpoint_comparison_runner_manifest(path)
     resolved = resolve_checkpoint_comparison_runner_inputs(manifest)
@@ -212,6 +251,10 @@ def test_fake_full_lifecycle_installs_deterministic_v1_1_run(
             return manager
 
         def project(self, manifest, resolved, observation, inference):
+            if real_projection:
+                return runner_module.DefaultCheckpointComparisonRunnerDependencies().project(
+                    manifest, resolved, observation, inference
+                )
             return unavailable_policy_comparison_trajectory_result(
                 observation, inference, reason="Synthetic test has no FK."
             )
@@ -237,7 +280,7 @@ def test_fake_full_lifecycle_installs_deterministic_v1_1_run(
     assert inference_devices == [("cpu", torch.float32)]
     assert events.count("preprocess") == 1
     assert result.policy_order == ("base-pi05", "fine-tuned-pi05")
-    assert not result.projection_available
+    assert result.projection_available is real_projection
     validate_checkpoint_comparison(result.comparison_directory)
     assert result.receipt_path.is_file()
     receipt_document = json.loads(result.receipt_path.read_bytes())

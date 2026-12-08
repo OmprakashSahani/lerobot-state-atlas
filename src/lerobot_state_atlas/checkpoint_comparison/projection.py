@@ -311,15 +311,17 @@ def _validate_robot_provenance(
         "gripper_semantic_disclaimer",
     ):
         _nonempty(getattr(provenance, field), f"robot_provenance.{field}")
-    if provenance.rotation_representation != "unit-quaternion":
+    # Must match the comparison artifact contract (schema v1.1, artifact.py,
+    # validate.py and the web viewer), which records "quaternion" in XYZW order.
+    if provenance.rotation_representation != "quaternion":
         _fail(
             "robot_provenance.rotation_representation",
-            "must be 'unit-quaternion'.",
+            "must be 'quaternion'.",
         )
-    if provenance.rotation_component_order != ("x", "y", "z", "w"):
+    if provenance.rotation_component_order != ("X", "Y", "Z", "W"):
         _fail(
             "robot_provenance.rotation_component_order",
-            "must be ('x', 'y', 'z', 'w').",
+            "must be ('X', 'Y', 'Z', 'W').",
         )
     if provenance.calibrated_gripper_geometry is not False:
         _fail("robot_provenance.calibrated_gripper_geometry", "must be false.")
