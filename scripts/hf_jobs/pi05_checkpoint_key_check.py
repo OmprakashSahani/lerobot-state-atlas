@@ -1,7 +1,7 @@
 """Check both PI05 checkpoints against the runtime module without loading weights.
 
 Reads only SafeTensors headers (HTTP range requests) and builds the policy on
-PyTorch's meta device, then applies the runner's key-mapping rules and prints
+CPU without loading any weights, then applies the runner's key-mapping rules and prints
 missing, unexpected and shape-mismatched tensors. Runs on a CPU job.
 """
 
@@ -41,8 +41,9 @@ result = adapt_pi05_finetuned_config(
 )
 config = _thaw(result.effective_config)
 config.update(compile_model=False, gradient_checkpointing=False, device="cpu")
-with torch.device("meta"):
-    policy = _default_constructor(config)
+# LeRobot moves the model to config.device inside the constructor, so the
+# meta device cannot be used; a 32 GB CPU machine builds it with random init.
+policy = _default_constructor(config)
 expected = {key: tuple(value.shape) for key, value in policy.state_dict().items()}
 print(
     "module tensors", len(expected), "drop_unused_lm_head", result.drop_unused_lm_head
