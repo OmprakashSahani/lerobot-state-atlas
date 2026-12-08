@@ -77,6 +77,13 @@ def create_pi05_policy_factory(
     @contextmanager
     def factory() -> Iterator[PI05PredictActionChunkAdapter]:
         config = _thaw(effective_config.effective_config)
+        # PI05Config defaults to float32, so an absent dtype is set explicitly.
+        config.setdefault("dtype", runtime.model_dtype)
+        if config["dtype"] != runtime.model_dtype:
+            raise PI05PolicyFactoryError(
+                f"{policy_id} config dtype {config['dtype']!r} must match "
+                f"runtime.modelDtype {runtime.model_dtype!r}."
+            )
         config["compile_model"] = False
         config["gradient_checkpointing"] = False
         config["device"] = "cpu"
@@ -97,13 +104,12 @@ def create_pi05_policy_factory(
                     checkpoint_kind,
                     drop_unused_lm_head=effective_config.drop_unused_lm_head,
                 )
-                dtype = (
-                    torch.bfloat16
-                    if runtime.model_dtype == "bfloat16"
-                    else torch.float32
-                )
+                # PI05 applies its own mixed precision from config.dtype when
+                # constructed: the transformer in bfloat16, the vision path and
+                # action/time projections in float32. Casting the whole policy
+                # would break that layout, so only the device changes here.
                 try:
-                    policy.to(device=runtime.device, dtype=dtype)
+                    policy.to(device=runtime.device)
                     policy.eval()
                 except Exception as error:
                     raise PI05PolicyFactoryError(
